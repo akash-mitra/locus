@@ -1,0 +1,166 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Locus HTTPS endpoint and ARM64 Fargate service.
+Parameters:
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  ExistingPublicSubnet:
+    Type: AWS::EC2::Subnet::Id
+  PublicSubnet:
+    Type: AWS::EC2::Subnet::Id
+  LoadBalancerGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  TaskGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  ExecutionRole:
+    Type: String
+  Domain:
+    Type: String
+    AllowedPattern: '[a-z0-9][a-z0-9.-]*[a-z0-9]'
+  CertificateArn:
+    Type: String
+  ImageDigest:
+    Type: String
+    AllowedPattern: 'sha256:[a-f0-9]{64}'
+  DatabaseArn:
+    Type: String
+  MasterKeyArn:
+    Type: String
+  GoogleArn:
+    Type: String
+  HostedZone:
+    Type: String
+    Default: ''
+  DesiredCount:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 8
+Conditions:
+  ManageDns: !Not [!Equals [!Ref HostedZone, '']]
+Resources:
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Scheme: internet-facing
+      Type: application
+      Subnets: [!Ref ExistingPublicSubnet, !Ref PublicSubnet]
+      SecurityGroups: [!Ref LoadBalancerGroup]
+      LoadBalancerAttributes:
+        - Key: routing.http.preserve_host_header.enabled
+          Value: 'true'
+        - Key: routing.http.drop_invalid_header_fields.enabled
+          Value: 'true'
+        - Key: routing.http.desync_mitigation_mode
+          Value: strictest
+  Target:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      TargetType: ip
+      Protocol: HTTP
+      Port: 8080
+      HealthCheckPath: /healthz
+      HealthCheckIntervalSeconds: 20
+      HealthyThresholdCount: 2
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: '30'
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref Target
+  Task:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: locus-prod
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '256'
+      Memory: '1024'
+      RuntimePlatform:
+        OperatingSystemFamily: LINUX
+        CpuArchitecture: ARM64
+      ExecutionRoleArn: !Ref ExecutionRole
+      ContainerDefinitions:
+        - Name: locus
+          Essential: true
+          Image: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/locus@${ImageDigest}
+          Command: [hosted]
+          User: '10001:10001'
+          PortMappings:
+            - ContainerPort: 8080
+          Environment:
+            - Name: LOCUS_BIND
+              Value: 0.0.0.0:8080
+            - Name: LOCUS_URL
+              Value: !Sub https://${Domain}
+            - Name: LOCUS_DATABASE_CA
+              Value: /etc/locus/rds-ca.pem
+          Secrets:
+            - Name: LOCUS_DATABASE_URL
+              ValueFrom: !Ref DatabaseArn
+            - Name: LOCUS_MASTER_KEY
+              ValueFrom: !Ref MasterKeyArn
+            - Name: LOCUS_GOOGLE_CLIENT_ID
+              ValueFrom: !Sub '${GoogleArn}:client_id::'
+            - Name: LOCUS_GOOGLE_CLIENT_SECRET
+              ValueFrom: !Sub '${GoogleArn}:client_secret::'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: /ecs/locus-prod
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: app
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: Listener
+    Properties:
+      Cluster: locus-prod
+      ServiceName: locus
+      LaunchType: FARGATE
+      PlatformVersion: '1.4.0'
+      TaskDefinition: !Ref Task
+      DesiredCount: !Ref DesiredCount
+      HealthCheckGracePeriodSeconds: 60
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups: [!Ref TaskGroup]
+          Subnets: [!Ref PublicSubnet, !Ref ExistingPublicSubnet]
+      LoadBalancers:
+        - ContainerName: locus
+          ContainerPort: 8080
+          TargetGroupArn: !Ref Target
+  Record:
+    Condition: ManageDns
+    DependsOn: Service
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZone
+      Name: !Ref Domain
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt LoadBalancer.DNSName
+        HostedZoneId: !GetAtt LoadBalancer.CanonicalHostedZoneID
+        EvaluateTargetHealth: true
+Outputs:
+  Endpoint:
+    Value: !Sub https://${Domain}
+  LoadBalancerDns:
+    Value: !GetAtt LoadBalancer.DNSName
+  TargetGroup:
+    Value: !Ref Target

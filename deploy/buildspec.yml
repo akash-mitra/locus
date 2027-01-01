@@ -1,0 +1,23 @@
+version: 0.2
+env:
+  shell: bash
+phases:
+  build:
+    commands:
+      - |
+        set -euo pipefail
+        [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+        [[ "$(uname -m)" == aarch64 ]]
+        # Include the current regional RDS trust roots only in the hosted image.
+        curl --fail --silent --show-error --retry 3 \
+          "https://truststore.pki.rds.amazonaws.com/${AWS_REGION}/${AWS_REGION}-bundle.pem" \
+          -o rds-ca.pem
+        openssl crl2pkcs7 -nocrl -certfile rds-ca.pem -out /dev/null
+        echo '!rds-ca.pem' >> .dockerignore
+        printf '\nCOPY rds-ca.pem /etc/locus/rds-ca.pem\n' >> Dockerfile
+        image="$ECR_REPO:$REVISION"
+        DOCKER_BUILDKIT=1 docker build --label "org.opencontainers.image.revision=$REVISION" -t "$image" .
+        docker run --rm "$image" hosted --help
+        docker run --rm --entrypoint locus "$image" --version
+        aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_REPO%/*}"
+        docker push "$image"

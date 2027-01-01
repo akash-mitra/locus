@@ -16,7 +16,7 @@ For example, save your current role as `career/role`. Give Codex access to that 
 
 Open **Connect an agent** in the dashboard or visit `/guide` for the [step-by-step guide](docs/clients.md). Claude, Codex and VS Code can read granted values over MCP. The ChatGPT Web section explains manual sharing and the OAuth requirement for live access.
 
-For multiple users, run [hosted mode](docs/hosted.md) with PostgreSQL and Google sign-in. Each Google account gets its own encrypted vault. The hosted dashboard manages grants and the CLI can read permitted values with an agent token.
+For multiple users, run [hosted mode](docs/hosted.md) with PostgreSQL and Google sign-in. Each Google account gets its own encrypted vault. The hosted dashboard manages grants and the CLI can read permitted values with an agent token. See the [AWS deployment guide](deploy/README.md) for ECS, HTTPS and DNS setup.
 
 ## Start a private vault
 
