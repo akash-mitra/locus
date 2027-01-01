@@ -7,14 +7,30 @@ CREATE TABLE IF NOT EXISTS locus_tenants (
 CREATE TABLE IF NOT EXISTS locus_sessions (
     digest BYTEA PRIMARY KEY CHECK (octet_length(digest) = 32),
     tenant_id TEXT NOT NULL REFERENCES locus_tenants(id) ON DELETE CASCADE,
-    expires_at TIMESTAMPTZ NOT NULL
+    expires_at TIMESTAMPTZ NOT NULL,
+    display_name TEXT,
+    picture TEXT
 );
 
 CREATE INDEX IF NOT EXISTS locus_sessions_expiry ON locus_sessions(expires_at);
 
--- Existing sessions stay valid and acquire profile details on the next sign-in.
-ALTER TABLE locus_sessions ADD COLUMN IF NOT EXISTS display_name TEXT;
-ALTER TABLE locus_sessions ADD COLUMN IF NOT EXISTS picture TEXT;
+-- The startup advisory lock serializes migrations. Avoid taking an exclusive
+-- session-table lock on every replica restart while requests hold tenant rows.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'locus_sessions'::regclass AND attname = 'display_name' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE locus_sessions ADD COLUMN display_name TEXT;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'locus_sessions'::regclass AND attname = 'picture' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE locus_sessions ADD COLUMN picture TEXT;
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS locus_agents (
     digest BYTEA PRIMARY KEY CHECK (octet_length(digest) = 32),
