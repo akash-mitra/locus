@@ -1,8 +1,6 @@
 # Locus privacy notice
 
-**Draft for operator review**
-
-This notice covers the free hosted Locus service operated by [the Locus maintainer](https://github.com/akash-mitra). Locus stores information you choose to share with assistants. You decide which assistants can read it.
+This notice covers the free hosted Locus service operated by [the Locus maintainer](https://github.com/akash-mitra). Locus stores the information you enter in your vault. You decide which assistants can read it.
 
 ## Google sign-in
 
@@ -23,6 +21,8 @@ Locus uses this Google account information to identify you and sign you in. Conn
 
 The hosted service uses Amazon Web Services to run the application and store the database. Each account has a separate encrypted vault. The service operator controls the master key, and the application uses it to open your vault when it processes a request. People with access to both the key and the database could read the vault.
 
+The database stores account and credential hashes separately from the encrypted vault so Locus can find the right vault for each request. Session and agent credentials are checked before access.
+
 When an assistant reads a value, its provider can receive and retain that value. Review the provider's privacy settings before sharing. A grant for a whole dimension covers future additions too. Choose an individual key to share just one value.
 
 ## Your choices
@@ -30,7 +30,7 @@ When an assistant reads a value, its provider can receive and retain that value.
 - **Stop future reads** by revoking the agent under **Agents**. You can also revoke individual grants. Check for other active grants that cover the same value.
 - **Delete a value** from the dashboard to remove it and its history from the active vault. Access log entries remain. Deleting a value or revoking access cannot retrieve copies already sent to an assistant.
 - **Sign out** to end the current browser session. Agent access continues until you revoke it or the grants expire.
-- **Ask about your data or request account deletion** by contacting [the Locus maintainer](https://github.com/akash-mitra). Include enough information to identify your account. Keep tokens and vault contents out of your message.
+- **Ask about your data or request account deletion** by contacting [the Locus maintainer](https://github.com/akash-mitra). Use a private contact method for account details. Keep tokens and vault contents out of your message.
 
 The application log group retains operational logs for 14 days. The database server retains automated backups for seven days. Deleted data can remain in backups until they expire.
 

@@ -1,7 +1,5 @@
 # Locus terms of use
 
-**Draft for operator review**
-
 These terms cover the free hosted Locus service operated by [the Locus maintainer](https://github.com/akash-mitra). You can use Locus to store personal context and give an assistant read access to selected information.
 
 ## Your account
