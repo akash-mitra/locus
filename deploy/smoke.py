@@ -25,6 +25,7 @@ def smoke(revision):
         "image": repo["repositoryUri"] + "@" + image["imageDigest"],
         "essential": True,
         "command": ["hosted"],
+        "linuxParameters": {"initProcessEnabled": True},
         "environment": [
             {"name": "LOCUS_URL", "value": "https://locus.invalid"},
             {"name": "LOCUS_BIND", "value": "127.0.0.1:8080"},

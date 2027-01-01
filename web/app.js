@@ -106,7 +106,8 @@ function login() {
       <p>Save facts once and choose what each assistant can read.</p>
       <a class="btn primary google-login" href="/auth/google">Continue with Google ${icon("arrow-right")}</a>
       <p class="hint">Your first sign-in creates a free account.</p>
-      <p><a href="/guide">Connect your assistants</a></p></section></main>`;
+      <p><a href="/guide">Connect your assistants</a></p>
+      <p class="hint"><a href="/privacy">Privacy</a> · <a href="/terms">Terms of use</a></p></section></main>`;
     return;
   }
   app.innerHTML = `<main class="login"><section class="login-card">${brand}

@@ -94,6 +94,8 @@ Resources:
           Essential: true
           Image: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/locus@${ImageDigest}
           Command: [hosted]
+          LinuxParameters:
+            InitProcessEnabled: true
           User: '10001:10001'
           PortMappings:
             - ContainerPort: 8080

@@ -354,17 +354,27 @@ pub(crate) fn hosted_router(storage: Storage, origin: String, auth: Router) -> R
 }
 
 fn routes(app: App, extra: Router) -> Router {
-    let guide = guide();
     let mut router = Router::new()
-        .route(
-            "/guide",
-            get(move || async move { axum::response::Html(guide) }),
-        )
         .route("/.well-known/pcp.json", get(discovery))
         .route("/.well-known/oauth-protected-resource/mcp", get(metadata))
         .route("/api/v1/{*path}", any(dispatch))
         .route("/mcp", post(dispatch))
         .fallback(|| async { Error::NotFound });
+    for (path, title, markdown) in [
+        (
+            "/guide",
+            "Connect assistants",
+            include_str!("../docs/clients.md"),
+        ),
+        ("/privacy", "Privacy", include_str!("../docs/privacy.md")),
+        ("/terms", "Terms of use", include_str!("../docs/terms.md")),
+    ] {
+        let content = page(title, markdown);
+        router = router.route(
+            path,
+            get(move || async move { axum::response::Html(content) }),
+        );
+    }
     for (path, mime, bytes) in [
         (
             "/",
@@ -413,9 +423,8 @@ fn routes(app: App, extra: Router) -> Router {
         .layer(middleware::from_fn_with_state(app, perimeter))
 }
 
-fn guide() -> String {
+fn page(title: &str, markdown: &str) -> String {
     use pulldown_cmark::{Event, Parser, Tag, html};
-    let markdown = include_str!("../docs/clients.md");
     let mut events = Parser::new(markdown).collect::<Vec<_>>();
     for i in 0..events.len() {
         if let Some(Event::Text(title)) = events.get(i + 1) {
@@ -428,14 +437,20 @@ fn guide() -> String {
             && !dest_url.starts_with('#')
             && !dest_url.starts_with("https://")
         {
-            *dest_url =
-                format!("https://github.com/akash-mitra/locus/blob/main/docs/{dest_url}").into();
+            *dest_url = match dest_url.as_ref() {
+                "terms.md" => "/terms".into(),
+                "privacy.md" => "/privacy".into(),
+                "clients.md" => "/guide".into(),
+                _ => {
+                    format!("https://github.com/akash-mitra/locus/blob/main/docs/{dest_url}").into()
+                }
+            };
         }
     }
-    let mut page = String::from(
+    let mut page = format!(
         r#"<!doctype html><html lang="en"><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>Connect assistants · Locus</title><link rel="stylesheet" href="/app.css">
+        <title>{title} · Locus</title><link rel="stylesheet" href="/app.css">
         </head><body><main class="guide"><a href="/">← Back to Locus</a>"#,
     );
     html::push_html(&mut page, events.into_iter());

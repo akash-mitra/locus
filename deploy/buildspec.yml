@@ -18,6 +18,6 @@ phases:
         image="$ECR_REPO:$REVISION"
         DOCKER_BUILDKIT=1 docker build --label "org.opencontainers.image.revision=$REVISION" -t "$image" .
         docker run --rm "$image" hosted --help
-        docker run --rm --entrypoint locus "$image" --version
+        docker run --rm --entrypoint /usr/local/bin/locus "$image" --version
         aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_REPO%/*}"
         docker push "$image"
