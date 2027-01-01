@@ -1,0 +1,133 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Locus on a shared ECS cluster behind an existing HTTPS proxy.
+Parameters:
+  Cluster:
+    Type: String
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  PublicSubnet:
+    Type: AWS::EC2::Subnet::Id
+  TaskGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  ProxyGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  ExecutionRole:
+    Type: String
+  Domain:
+    Type: String
+    AllowedPattern: '[a-z0-9][a-z0-9.-]*[a-z0-9]'
+  ImageDigest:
+    Type: String
+    AllowedPattern: 'sha256:[a-f0-9]{64}'
+  DatabaseArn:
+    Type: String
+  MasterKeyArn:
+    Type: String
+  GoogleArn:
+    Type: String
+  DesiredCount:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 8
+Resources:
+  ProxyIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TaskGroup
+      SourceSecurityGroupId: !Ref ProxyGroup
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      Description: Locus HTTP from the existing HTTPS proxy
+  Namespace:
+    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+    Properties:
+      Name: locus.internal
+      Vpc: !Ref Vpc
+  Discovery:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: app
+      NamespaceId: !Ref Namespace
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords:
+          - Type: A
+            TTL: 10
+      HealthCheckCustomConfig:
+        FailureThreshold: 1
+  Task:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: locus-prod-shared
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '256'
+      Memory: '1024'
+      RuntimePlatform:
+        OperatingSystemFamily: LINUX
+        CpuArchitecture: ARM64
+      ExecutionRoleArn: !Ref ExecutionRole
+      ContainerDefinitions:
+        - Name: locus
+          Essential: true
+          Image: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/locus@${ImageDigest}
+          Command: [hosted]
+          LinuxParameters:
+            InitProcessEnabled: true
+          User: '10001:10001'
+          PortMappings:
+            - ContainerPort: 8080
+          Environment:
+            - Name: LOCUS_BIND
+              Value: 0.0.0.0:8080
+            - Name: LOCUS_URL
+              Value: !Sub https://${Domain}
+            - Name: LOCUS_DATABASE_CA
+              Value: /etc/locus/rds-ca.pem
+          Secrets:
+            - Name: LOCUS_DATABASE_URL
+              ValueFrom: !Ref DatabaseArn
+            - Name: LOCUS_MASTER_KEY
+              ValueFrom: !Ref MasterKeyArn
+            - Name: LOCUS_GOOGLE_CLIENT_ID
+              ValueFrom: !Sub '${GoogleArn}:client_id::'
+            - Name: LOCUS_GOOGLE_CLIENT_SECRET
+              ValueFrom: !Sub '${GoogleArn}:client_secret::'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: /ecs/locus-prod
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: app
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: ProxyIngress
+    Properties:
+      Cluster: !Ref Cluster
+      ServiceName: locus
+      LaunchType: FARGATE
+      PlatformVersion: '1.4.0'
+      TaskDefinition: !Ref Task
+      DesiredCount: !Ref DesiredCount
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups: [!Ref TaskGroup]
+          Subnets: [!Ref PublicSubnet]
+      ServiceRegistries:
+        - RegistryArn: !GetAtt Discovery.Arn
+Outputs:
+  Endpoint:
+    Value: !Sub https://${Domain}
+  Upstream:
+    Value: app.locus.internal:8080
+  Service:
+    Value: !GetAtt Service.Name

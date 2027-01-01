@@ -4,7 +4,7 @@ Run these commands from the repository root with AWS CLI v2 and the intended AWS
 
 ## Prepare the shared resources once
 
-Create an ECS cluster named `locus-prod`, an immutable ECR repository named `locus` and a CloudWatch log group named `/ecs/locus-prod` with a retention policy. If these resources already exist, reuse them.
+Create an immutable ECR repository named `locus` and a CloudWatch log group named `/ecs/locus-prod` with a retention policy. The standalone deployment and `smoke.py` use an ECS cluster named `locus-prod`. The shared deployment uses an existing cluster. Reuse resources already present.
 
 ```sh
 aws ecs create-cluster --cluster-name locus-prod
@@ -41,13 +41,39 @@ Follow the [Google and PostgreSQL setup](../docs/hosted.md). Create three entrie
 | `locus/prod/master-key` | 64 hexadecimal characters |
 | `locus/prod/google` | JSON object with `client_id` and `client_secret` string fields |
 
-Request a public ACM certificate in the same region for the chosen hostname. Publish the ACM validation CNAME at your DNS provider and wait for the certificate to be issued. Register the exact `https://<hostname>/auth/google/callback` URI in the Google web client.
+Register the exact `https://<hostname>/auth/google/callback` URI in the Google web client. Choose one of the following deployment paths.
+
+### Share an existing ECS cluster and HTTPS proxy
+
+Use this path when an existing Caddy host serves HTTPS in the same VPC as the Locus task group and database. Set `CLUSTER` to the existing cluster name, `PUBLIC_SUBNET` to a subnet with an internet gateway route, and `PROXY_GROUP` to the security group attached to the proxy. Set `REVISION` to the commit used to build the image.
+
+```sh
+bash deploy/shared.sh "$DOMAIN" "$CLUSTER" "$PUBLIC_SUBNET" "$PROXY_GROUP" "$REVISION"
+```
+
+The `locus-prod-shared` stack creates a separate Fargate service named `locus`, a private Cloud Map namespace and one ingress rule from the proxy group to the Locus task group on TCP 8080. The task uses a public IP for outbound requests to ECR and Google. Cloud Map keeps `app.locus.internal` pointed at the private task addresses during replacements. The stack reuses the Locus database, execution role and secrets.
+
+From the proxy, check `curl -fsS http://app.locus.internal:8080/healthz`. Point the public DNS A record at the proxy's stable public IP. Add a dedicated site to the persistent Caddy configuration, substituting your domain for the example.
+
+```caddyfile
+locus.example.org {
+    reverse_proxy app.locus.internal:8080
+}
+```
+
+Keep the original Host, Origin, Authorization and Cookie headers. Omit the access log for this site to keep OAuth callback parameters private. Validate the configuration before applying it. A Caddy restart can interrupt existing connections when the admin API is disabled. Check both the existing sites and the new endpoint after applying the change.
+
+### Use a dedicated load balancer
+
+Request a public ACM certificate in the same region for the chosen hostname. Publish the ACM validation CNAME at your DNS provider and wait for the certificate to be issued.
 
 ```sh
 bash deploy/service.sh "$DOMAIN" "$CERTIFICATE_ARN" "$PUBLIC_SUBNET" "$REVISION" "$HOSTED_ZONE_ID"
 ```
 
 Set `REVISION` to the commit used to build the image. The final argument is optional. Supply it for a Route 53 zone where the hostname has no existing record. Otherwise point your DNS provider's CNAME or apex alias to the load balancer hostname printed by the script. The service accepts HTTPS on port 443 and keeps the task's port 8080 accessible only to the load balancer. A public task IP allows outbound HTTPS without a NAT gateway.
+
+### Verify either deployment
 
 When DNS resolves, check the dashboard and health endpoint, then test sign-in and tenant isolation as described in the hosted guide.
 
@@ -57,4 +83,4 @@ curl -fsS "https://$DOMAIN/" | grep '<title>'
 curl -sS -o /dev/null -w '%{http_code}\n' "https://$DOMAIN/api/v1/parameters"
 ```
 
-The last request should return `401`. To scale, set `LOCUS_TASK_COUNT` to the desired number of tasks when rerunning `service.sh`. The service uses the digest of the selected revision. If you rotate a secret, force a fresh deployment so tasks pick up the new value.
+The last request should return `401`. To scale, set `LOCUS_TASK_COUNT` to the desired number of tasks when rerunning the selected deployment script. The service uses the digest of the selected revision. If you rotate a secret, force a fresh deployment so tasks pick up the new value.
