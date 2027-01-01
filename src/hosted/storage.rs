@@ -21,6 +21,12 @@ use uuid::Uuid;
 
 const MAX_VAULT_BYTES: usize = 8 * 1024 * 1024;
 
+#[derive(Default, serde::Serialize)]
+pub struct Profile {
+    pub name: Option<String>,
+    pub picture: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct Storage {
     pool: Pool<PostgresConnectionManager<MakeTlsConnector>>,
@@ -75,7 +81,7 @@ impl Storage {
         Ok(key)
     }
 
-    pub fn login(&self, subject: &str) -> Result<String> {
+    pub fn login(&self, subject: &str, profile: Profile) -> Result<String> {
         if subject.is_empty() || subject.len() > 255 {
             return Err(Error::Unauthorized);
         }
@@ -106,13 +112,30 @@ impl Storage {
         )
         .map_err(database_error)?;
         tx.execute(
-            "INSERT INTO locus_sessions (tenant_id, digest, expires_at)
-             VALUES ($1, $2, clock_timestamp() + interval '8 hours')",
-            &[&tenant, &&digest[..]],
+            "INSERT INTO locus_sessions (tenant_id, digest, expires_at, display_name, picture)
+             VALUES ($1, $2, clock_timestamp() + interval '8 hours', $3, $4)",
+            &[&tenant, &&digest[..], &profile.name, &profile.picture],
         )
         .map_err(database_error)?;
         tx.commit().map_err(database_error)?;
         Ok(token)
+    }
+
+    pub fn profile(&self, session: Option<[u8; 32]>) -> Result<Profile> {
+        let digest = session.ok_or(Error::Unauthorized)?;
+        let mut connection = self.pool.get().map_err(|_| Error::Internal)?;
+        let row = connection
+            .query_opt(
+                "SELECT display_name, picture FROM locus_sessions
+             WHERE digest = $1 AND expires_at > clock_timestamp()",
+                &[&&digest[..]],
+            )
+            .map_err(database_error)?
+            .ok_or(Error::Unauthorized)?;
+        Ok(Profile {
+            name: row.get(0),
+            picture: row.get(1),
+        })
     }
 
     pub fn request(
@@ -243,7 +266,7 @@ mod tests {
     }
 
     fn login(storage: &Storage, subject: &str) -> Option<[u8; 32]> {
-        Some(Sha256::digest(storage.login(subject).unwrap()).into())
+        Some(Sha256::digest(storage.login(subject, Profile::default()).unwrap()).into())
     }
 
     fn empty() -> Response {
@@ -255,8 +278,24 @@ mod tests {
     fn tenant_isolation_and_revocation() {
         let storage = fixture();
         let subject = Uuid::new_v4().to_string();
-        let first = login(&storage, &subject);
+        let token = storage
+            .login(
+                &subject,
+                Profile {
+                    name: Some("Alex".into()),
+                    picture: Some("https://lh3.googleusercontent.com/avatar".into()),
+                },
+            )
+            .unwrap();
+        let first = Some(Sha256::digest(token).into());
         let other = login(&storage, &Uuid::new_v4().to_string());
+        let profile = storage.profile(first).unwrap();
+        assert_eq!(profile.name.as_deref(), Some("Alex"));
+        assert_eq!(
+            profile.picture.as_deref(),
+            Some("https://lh3.googleusercontent.com/avatar")
+        );
+        assert!(storage.profile(other).unwrap().name.is_none());
         let mut agent = None;
         storage
             .request(first, None, false, |store, actor, ttl| {
@@ -278,6 +317,7 @@ mod tests {
 
         let restarted = fixture();
         let second = login(&restarted, &subject);
+        assert!(restarted.profile(second).unwrap().name.is_none());
         restarted
             .request(second, None, false, |store, actor, _| {
                 assert_eq!(store.dimensions(&actor)?, ["private"]);
@@ -316,6 +356,7 @@ mod tests {
         restarted
             .request(first, None, true, |_, _, _| Ok(empty()))
             .unwrap();
+        assert!(matches!(restarted.profile(first), Err(Error::Unauthorized)));
         assert!(matches!(
             restarted.request(first, None, false, |_, _, _| unreachable!()),
             Err(Error::Unauthorized)
@@ -337,6 +378,10 @@ mod tests {
                 &[&&second.unwrap()[..]],
             )
             .unwrap();
+        assert!(matches!(
+            restarted.profile(second),
+            Err(Error::Unauthorized)
+        ));
         assert!(matches!(
             restarted.request(second, None, false, |_, _, _| unreachable!()),
             Err(Error::Unauthorized)

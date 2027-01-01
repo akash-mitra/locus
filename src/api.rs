@@ -233,6 +233,12 @@ async fn dispatch(
                     return Err(Error::NotFound);
                 }
                 let token = bearer(&headers)?;
+                if uri.path() == "/api/v1/profile" && method == Method::GET {
+                    if token.is_some() || !headers.contains_key("x-locus-client") {
+                        return Err(Error::Forbidden);
+                    }
+                    return Ok(Json(storage.profile(session(&headers))?).into_response());
+                }
                 if token.is_none() && method != Method::GET && !browser_request(&headers) {
                     return Err(Error::Forbidden);
                 }
@@ -307,8 +313,13 @@ async fn perimeter(State(app): State<App>, req: Request, next: Next) -> Response
         header::STRICT_TRANSPORT_SECURITY,
         "max-age=31536000".parse().unwrap(),
     );
+    let images = if matches!(app.backend, Service::Hosted(_)) {
+        "img-src 'self' https://lh3.googleusercontent.com;"
+    } else {
+        "img-src 'self';"
+    };
     headers.insert(header::CONTENT_SECURITY_POLICY,
-        "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self'".parse().unwrap());
+        format!("default-src 'self'; {images} base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self'").parse().unwrap());
     response
 }
 
@@ -361,6 +372,9 @@ fn routes(app: App, extra: Router) -> Router {
         .route("/mcp", post(dispatch))
         .fallback(|| async { Error::NotFound });
     for (path, title, markdown) in [
+        ("/docs", "Documentation", include_str!("../docs/start.md")),
+        ("/cli", "Command line", include_str!("../docs/cli.md")),
+        ("/contact", "Contact", include_str!("../docs/contact.md")),
         (
             "/guide",
             "Connect assistants",
@@ -441,6 +455,9 @@ fn page(title: &str, markdown: &str) -> String {
                 "terms.md" => "/terms".into(),
                 "privacy.md" => "/privacy".into(),
                 "clients.md" => "/guide".into(),
+                "cli.md" => "/cli".into(),
+                "contact.md" => "/contact".into(),
+                "start.md" => "/docs".into(),
                 _ => {
                     format!("https://github.com/akash-mitra/locus/blob/main/docs/{dest_url}").into()
                 }
@@ -451,9 +468,14 @@ fn page(title: &str, markdown: &str) -> String {
         r#"<!doctype html><html lang="en"><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>{title} · Locus</title><link rel="stylesheet" href="/app.css">
-        </head><body><main class="guide"><a href="/">← Back to Locus</a>"#,
+        </head><body><main class="guide"><div class="guide-links">
+        <a href="/">← Locus</a><a href="/docs">Documentation</a>
+        <a href="https://github.com/akash-mitra/locus">GitHub</a></div>"#,
     );
     html::push_html(&mut page, events.into_iter());
-    page.push_str("</main></body></html>");
+    page.push_str(
+        r#"<footer class="guide-links"><a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a><a href="/contact">Contact</a></footer></main></body></html>"#,
+    );
     page
 }

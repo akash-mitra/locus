@@ -26,6 +26,7 @@ const state = {
   logs: [],
   demo: false,
   hosted: false,
+  profile: null,
   order: "recent",
   search: "",
   filter: "",
@@ -56,6 +57,7 @@ function clearPrivateData() {
   state.agents = [];
   state.grants = [];
   state.logs = [];
+  state.profile = null;
   state.open.clear();
   state.dim = state.search = state.filter = "";
   state.page = "vault";
@@ -85,7 +87,7 @@ async function api(path, method = "GET", data) {
   state.hosted = r.headers.get("x-locus-hosted") === "true";
   if (r.status === 401 && path !== "session") {
     login();
-    throw new Error("Unlock your vault to continue.");
+    throw new Error("Sign in to continue.");
   }
   if (!r.ok) {
     const error = (await r.json().catch(() => ({}))).error;
@@ -101,13 +103,42 @@ async function api(path, method = "GET", data) {
 function login() {
   clearPrivateData();
   if (state.hosted) {
-    app.innerHTML = `<main class="login"><section class="login-card">${brand}
-      <h1>Your personal context vault</h1>
-      <p>Save facts once and choose what each assistant can read.</p>
-      <a class="btn primary google-login" href="/auth/google">Continue with Google ${icon("arrow-right")}</a>
-      <p class="hint">Your first sign-in creates a free account.</p>
-      <p><a href="/guide">Connect your assistants</a></p>
-      <p class="hint"><a href="/privacy">Privacy</a> · <a href="/terms">Terms of use</a></p></section></main>`;
+    app.innerHTML = `<div class="welcome">
+      <div class="welcome-bar">${brand}
+        <div class="welcome-links"><a href="/docs">Documentation</a>
+          <a href="https://github.com/akash-mitra/locus">GitHub ${icon("arrow-up-right", 15)}</a>
+        </div>
+      </div>
+      <main class="welcome-main">
+        <section class="welcome-copy">
+          <h1>Give your AI the <em>right context.</em></h1>
+          <p>Save your preferences, goals and project details in one encrypted vault. Choose what each assistant can read and for how long.</p>
+          <a class="btn primary google-login" href="/auth/google">Continue with Google ${icon("arrow-right", 19)}</a>
+          <small>Free to use · Your first sign-in creates a private vault</small>
+        </section>
+        <section class="welcome-example" aria-label="Example of sharing one preference">
+          <div class="example-vault">
+            <div class="example-heading">${icon("layers", 19)} My context</div>
+            <div class="example-fact chosen">
+              <span class="dimicon violet">${icon("user-round", 19)}</span>
+              <div><small>Writing style</small><strong>Short, plain language</strong></div>
+              ${icon("circle-check", 20)}
+            </div>
+            <div class="example-fact">
+              <span class="dimicon blue">${icon("briefcase-business", 19)}</span>
+              <div><small>Current project</small><strong>Portfolio redesign</strong></div>
+              ${icon("lock-keyhole", 17)}
+            </div>
+          </div>
+          <div class="example-grant">
+            <span class="agenticon">${icon("bot", 21)}</span>
+            <div><strong>Claude can read your writing style</strong>
+              <small>${icon("clock", 14)} For one hour</small></div>
+          </div>
+        </section>
+      </main>
+      <footer class="welcome-links"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/contact">Contact</a></footer>
+    </div>`;
     return;
   }
   app.innerHTML = `<main class="login"><section class="login-card">${brand}
@@ -132,16 +163,17 @@ function login() {
 }
 async function refresh() {
   const id = ++refreshId;
-
-  const [dims, params, agents, grants, logs] = await Promise.all([
-    api("dimensions"),
+  const dims = await api("dimensions");
+  if (id !== refreshId) return;
+  const [params, agents, grants, logs, profile] = await Promise.all([
     api("parameters"),
     api("agents"),
     api("grants"),
     state.page === "logs" ? api("events?limit=1000") : [],
+    state.hosted && !signedIn ? api("profile") : state.profile,
   ]);
   if (id !== refreshId) return;
-  Object.assign(state, { dims, params, agents, grants, logs });
+  Object.assign(state, { dims, params, agents, grants, logs, profile });
   if (state.dim && !dims.includes(state.dim)) state.dim = "";
   signedIn = true;
 
@@ -244,15 +276,19 @@ function tree(root = "") {
 }
 function shell() {
   const [, name] = nav.find(([id]) => id === state.page);
+  const owner = state.demo ? "Alex Morgan" : state.profile?.name || "Vault owner";
+  const photo = state.profile?.picture;
   return `<div class="scrim" data-action="sidebar"></div>
     <aside><div class="brandbar">${brand}${ib("sidebar", "Close sidebar", "x", "", "mobile")}</div>
       <nav>${nav.map(([id, text, ico]) => button("page", text, ico, "navlink " + (state.page === id && !state.dim ? "selected" : ""), id)).join("")}</nav>
       <div class="dimhead">Dimensions ${ib("addDim", "Add dimension", "plus")}</div>
       <div class="tree">${tree() || button("addDim", "New dimension", "folder-plus", "navlink")}</div>
       <div class="bottom">
+        <a class="navlink docs-link" href="/docs">${icon("book-open", 19)}Documentation</a>
         ${button("connect", "Connect an agent", "plug", "navlink")}
-        <button class="profile" data-action="account"><span class="avatar">${state.demo ? "AM" : icon("user-round", 20)}</span>
-        <span>${state.demo ? "Alex Morgan" : "Vault owner"}<small>${state.demo ? "Demo workspace" : "Personal workspace"}</small></span>${icon("chevrons-up-down", 16)}</button>
+        <button class="profile" data-action="account"><span class="avatar">${state.demo ? "AM" : icon("user-round", 20)}
+          ${photo ? `<img src="${esc(photo)}" referrerpolicy="no-referrer" alt="" width="36" height="36">` : ""}</span>
+        <span class="truncate" title="${esc(owner)}">${esc(owner)}<small>${state.demo ? "Demo workspace" : "Personal workspace"}</small></span>${icon("chevrons-up-down", 16)}</button>
       </div>
     </aside>
     <div class="main">
@@ -1097,6 +1133,9 @@ async function action(el) {
       break;
   }
 }
+document.addEventListener("error", (e) => {
+  if (e.target.matches(".avatar img")) e.target.remove();
+}, true);
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");
   if (el && !el.disabled) action(el).catch((e) => notify(e.message));
@@ -1131,6 +1170,6 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
 refresh().catch((err) => {
-  if (!$("#unlock"))
+  if (!$("#unlock, .welcome"))
     app.innerHTML = `<main class="login"><section class="login-card">${brand}<p>${esc(err.message)}</p><a href="/">Try again</a></section></main>`;
 });

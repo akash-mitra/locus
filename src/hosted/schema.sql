@@ -12,6 +12,10 @@ CREATE TABLE IF NOT EXISTS locus_sessions (
 
 CREATE INDEX IF NOT EXISTS locus_sessions_expiry ON locus_sessions(expires_at);
 
+-- Existing sessions stay valid and acquire profile details on the next sign-in.
+ALTER TABLE locus_sessions ADD COLUMN IF NOT EXISTS display_name TEXT;
+ALTER TABLE locus_sessions ADD COLUMN IF NOT EXISTS picture TEXT;
+
 CREATE TABLE IF NOT EXISTS locus_agents (
     digest BYTEA PRIMARY KEY CHECK (octet_length(digest) = 32),
     tenant_id TEXT NOT NULL REFERENCES locus_tenants(id) ON DELETE CASCADE

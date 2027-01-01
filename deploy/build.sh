@@ -8,7 +8,8 @@ directory=$(mktemp -d)
 archive="$directory/source.zip"
 trap 'rm -f "$archive"; rmdir "$directory"' EXIT
 # Build only the selected commit. Do not include working-tree files or credentials.
-git archive --format=zip "$revision" Dockerfile .dockerignore Cargo.toml Cargo.lock src web docs/clients.md docs/privacy.md docs/terms.md LICENSE > "$archive"
+git archive --format=zip "$revision" Dockerfile .dockerignore Cargo.toml Cargo.lock src web \
+  docs/clients.md docs/privacy.md docs/terms.md docs/start.md docs/contact.md docs/cli.md LICENSE > "$archive"
 zip -q -j "$archive" deploy/buildspec.yml
 unzip -tq "$archive" buildspec.yml
 aws s3api put-object --bucket "$bucket" --key source.zip --body "$archive" \

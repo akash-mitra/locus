@@ -3,7 +3,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY web ./web
-COPY docs/clients.md docs/privacy.md docs/terms.md ./docs/
+COPY docs/clients.md docs/privacy.md docs/terms.md docs/start.md docs/contact.md docs/cli.md ./docs/
 # A cached target directory can contain newer mtimes than a restored checkout.
 # Rebuild this package (including embedded web assets), keeping dependencies.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

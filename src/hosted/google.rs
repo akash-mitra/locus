@@ -1,6 +1,6 @@
 //! Google OpenID Connect authorization code flow for the hosted dashboard.
 //! https://developers.google.com/identity/openid-connect/openid-connect
-use super::storage::Storage;
+use super::storage::{Profile, Storage};
 use anyhow::{Context, Result, ensure};
 use axum::{
     Router,
@@ -98,7 +98,7 @@ impl Google {
             .append_pair("client_id", &self.client_id)
             .append_pair("redirect_uri", &self.callback)
             .append_pair("response_type", "code")
-            .append_pair("scope", "openid email")
+            .append_pair("scope", "openid email profile")
             .append_pair("state", &flow.state)
             .append_pair("nonce", &flow.nonce)
             .append_pair("code_challenge", &flow.challenge())
@@ -125,7 +125,7 @@ impl Google {
         Ok(flow)
     }
 
-    async fn identity(&self, code: &str, flow: &Flow) -> Result<String> {
+    async fn identity(&self, code: &str, flow: &Flow) -> Result<(String, Profile)> {
         let response = self
             .client
             .post("https://oauth2.googleapis.com/token")
@@ -192,13 +192,21 @@ struct Claims {
     azp: Option<String>,
     sub: String,
     email_verified: bool,
+    name: Option<String>,
+    picture: Option<String>,
     nonce: String,
     iat: i64,
     exp: i64,
     nbf: Option<i64>,
 }
 
-fn verify(token: &str, keys: &Keys, client_id: &str, nonce: &str, now: i64) -> Result<String> {
+fn verify(
+    token: &str,
+    keys: &Keys,
+    client_id: &str,
+    nonce: &str,
+    now: i64,
+) -> Result<(String, Profile)> {
     let (signed, sig) = token
         .rsplit_once('.')
         .context("Missing ID token signature")?;
@@ -252,7 +260,27 @@ fn verify(token: &str, keys: &Keys, client_id: &str, nonce: &str, now: i64) -> R
             && claims.sub.bytes().all(|b| b.is_ascii_graphic()),
         "Invalid Google subject"
     );
-    Ok(claims.sub)
+    let name = claims
+        .name
+        .map(|name| {
+            name.trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(120)
+                .collect::<String>()
+        })
+        .filter(|name| !name.is_empty());
+    let picture = claims.picture.filter(|value| {
+        value.len() <= 2048
+            && Url::parse(value).is_ok_and(|url| {
+                url.scheme() == "https"
+                    && url.host_str() == Some("lh3.googleusercontent.com")
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.port().is_none()
+            })
+    });
+    Ok((claims.sub, Profile { name, picture }))
 }
 
 fn login_cookie(value: &str, seconds: i64) -> String {
@@ -321,8 +349,8 @@ async fn finish(
         OffsetDateTime::now_utc().unix_timestamp(),
     )?;
     ensure!(!params.code.is_empty(), "Missing authorization code");
-    let subject = google.identity(&params.code, &flow).await?;
-    let token = tokio::task::spawn_blocking(move || storage.login(&subject)).await??;
+    let (subject, profile) = google.identity(&params.code, &flow).await?;
+    let token = tokio::task::spawn_blocking(move || storage.login(&subject, profile)).await??;
     let mut response = crate::api::set_session(&token, 28800);
     *response.status_mut() = StatusCode::SEE_OTHER;
     response
@@ -360,6 +388,7 @@ mod tests {
         );
         assert_eq!(params["code_challenge"], flow.challenge());
         assert_eq!(params["code_challenge_method"], "S256");
+        assert_eq!(params["scope"], "openid email profile");
         assert_eq!(params["nonce"], flow.nonce);
         assert_eq!(params["state"], flow.state);
         assert!(!url.as_str().contains(&flow.verifier));
@@ -410,7 +439,20 @@ mod tests {
         });
         let token = sign(&claims);
         let check = |token: &str| verify(token, &keys, "client", "nonce", 1100);
-        assert_eq!(check(&token).unwrap(), "12345");
+        let (subject, profile) = check(&token).unwrap();
+        assert_eq!(subject, "12345");
+        assert!(profile.name.is_none() && profile.picture.is_none());
+        let mut named = claims.clone();
+        named["name"] = json!("  Alex Doe  ");
+        named["picture"] = json!("https://lh3.googleusercontent.com/photo");
+        let (_, profile) = check(&sign(&named)).unwrap();
+        assert_eq!(profile.name.as_deref(), Some("Alex Doe"));
+        assert_eq!(
+            profile.picture.as_deref(),
+            Some("https://lh3.googleusercontent.com/photo")
+        );
+        named["picture"] = json!("https://lh3.googleusercontent.com.example.org/photo");
+        assert!(check(&sign(&named)).unwrap().1.picture.is_none());
         assert!(check(&format!("{token}x")).is_err());
         for (name, value) in [
             ("iss", json!("https://example.org")),

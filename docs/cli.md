@@ -2,9 +2,54 @@
 
 `locus` is a REST client. Run it on any machine that can reach your server. It needs neither the database nor its encryption key. Run `locus --help` or `locus grant --help` to explore a command.
 
-## Connect
+## Download and install
 
-Build with `cargo build --locked --release --bin locus` and put `target/release/locus` on your PATH. For the local server initialized with `locusd init`, use the generated public CA certificate. In Bash, load the owner token from your password manager without placing its value in shell history.
+Download the archive for your computer from [Locus releases](https://github.com/akash-mitra/locus/releases/latest). Run `uname -m` to check the processor.
+
+- Apple silicon Mac (`arm64`) uses `locus-macos-arm64.tar.gz`.
+- Linux (`x86_64`) uses `locus-linux-x86_64.tar.gz`.
+
+In the directory where you downloaded the file, unpack the archive and install the executable in your account. Use the matching filename for Linux.
+
+```sh
+tar -xzf locus-macos-arm64.tar.gz
+mkdir -p "$HOME/.local/bin"
+install -m 755 locus "$HOME/.local/bin/locus"
+export PATH="$HOME/.local/bin:$PATH"
+locus --version
+```
+
+To keep `locus` available in new terminals, add the `export PATH` line to `~/.zshrc` for Zsh or `~/.bashrc` for Bash.
+
+For other platforms, install [Rust](https://rustup.rs/) and the [build prerequisites](../README.md#build-from-source), then run
+
+```sh
+git clone https://github.com/akash-mitra/locus.git
+cd locus
+cargo install --locked --path . --bin locus
+locus --version
+```
+
+## Connect to Locus Vault
+
+Open [locusvault.com](https://locusvault.com/) and sign in. In **Agents**, create a dedicated agent named **CLI**, save its token and grant it access to a value such as `career/role`. See [first steps](start.md) for a complete example.
+
+```sh
+export LOCUS_URL=https://locusvault.com
+printf 'Agent token: '
+read -rs LOCUS_TOKEN
+printf '\n'
+export LOCUS_TOKEN
+locus list
+locus get career/role
+unset LOCUS_TOKEN
+```
+
+Hosted accounts use the dashboard for management and an agent token for CLI reads. If you see an empty list, check the grant, its expiry and whether the value is sensitive.
+
+## Connect to a self-hosted vault
+
+For the local server initialized with `locusd init`, use the generated public CA certificate. In Bash, load the owner token from your password manager without placing its value in shell history.
 
 ```bash
 export LOCUS_CA="$PWD/.locus/localhost-ca.pem"

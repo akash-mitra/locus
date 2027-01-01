@@ -24,6 +24,6 @@ Each vault has an 8 MiB limit that includes history and access logs. A request t
 
 ## Contact
 
-For help with your account, questions about these terms or a deletion request, contact [the Locus maintainer](https://github.com/akash-mitra). For a security issue, use [private vulnerability reporting](https://github.com/akash-mitra/locus/security/advisories/new). Use fictional examples in reports and keep your credentials private.
+For help with your account, questions about these terms or a deletion request, contact [the Locus maintainer](contact.md). For a security issue, use [private vulnerability reporting](https://github.com/akash-mitra/locus/security/advisories/new). Use fictional examples in reports and keep your credentials private.
 
 [Privacy notice](privacy.md)

@@ -13,7 +13,7 @@ Use a dedicated PostgreSQL database, a Google OAuth web client and an HTTPS reve
    https://localhost:9443/auth/google/callback
    ```
 
-3. Save the client ID and client secret in a secret manager. Locus requests `openid email` and uses a server-side authorization code exchange. The dashboard starts sign-in at `/auth/google`.
+3. Save the client ID and client secret in a secret manager. Locus requests `openid email profile` and uses a server-side authorization code exchange. The dashboard starts sign-in at `/auth/google`.
 4. For public signup, use a separate production client, register the production callback, configure your public branding and complete Google's publishing requirements for an external audience.
 
 [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect) · [Google OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies)
