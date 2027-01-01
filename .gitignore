@@ -1,0 +1,11 @@
+/target
+/.locus
+/.env
+/data
+/secrets
+*.db*
+*.pem
+*.key
+*.token
+node_modules/
+.DS_Store

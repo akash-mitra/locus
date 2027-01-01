@@ -1,0 +1,46 @@
+[package]
+name = "locus"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Self-hosted personal context store and read-only MCP server"
+default-run = "locusd"
+
+[[bin]]
+name = "locusd"
+path = "src/main.rs"
+
+[[bin]]
+name = "locus"
+path = "src/bin/locus.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive","env"] }
+hex = "0.4"
+rand = "0.8"
+rcgen = { version = "0.14", features = ["pem"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking","json","rustls-tls"] }
+rusqlite = { version = "0.37", features = ["bundled-sqlcipher","chrono"] }
+rustls = { version = "0.23", default-features = false, features = ["ring","std","tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version="1", features=["float_roundtrip"] }
+serde_urlencoded = "0.7"
+time = "0.3"
+sha2 = "0.10"
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["timeout","limit","set-header"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = {version="0.5", features=["util"]}
+
+[profile.release]
+strip = true
