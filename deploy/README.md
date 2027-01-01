@@ -29,6 +29,8 @@ bash deploy/build.sh HEAD
 
 The script sends the selected Git revision's Docker build inputs and the local buildspec to a private S3 bucket. CodeBuild adds the regional RDS certificate bundle, checks both binaries and pushes the image to ECR under the full commit hash. The script deletes the ZIP on exit. The bucket also expires build inputs after one day. Use a new commit for each build. See `/ecs/locus-prod` for build logs.
 
+Check the ECR scan for the image. To verify startup and database access before configuring DNS, run `python3 deploy/smoke.py "$REVISION"` with the full Git hash. This starts a temporary Fargate task with the database and key secrets and a loopback-only HTTP listener. The probe checks the dashboard, guide, health route and anonymous API rejection. It uses placeholder Google credentials and stops the task when finished.
+
 ## Configure the hosted service
 
 Follow the [Google and PostgreSQL setup](../docs/hosted.md). Create three entries in Secrets Manager with the default AWS-managed key. Use a dedicated database and credentials. Keep secret values out of your shell history and Git.
