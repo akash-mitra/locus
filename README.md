@@ -1,12 +1,20 @@
 # Locus
 
-A self-hosted personal context vault for one person and multiple independently authorized AI agents. The dashboard, REST API and CLI manage the same encrypted store. Agents get read-only access through REST or MCP. No model account, hosted database or external service is required.
+**Keep your context in one place and choose what each AI assistant can read.** Locus is an open-source personal context vault with a web dashboard, a command-line client and a read-only Model Context Protocol (MCP) server.
+
+For example, save your current role as `career/role`. Give Codex access to that one value for an hour. Later, update it once in Locus and any assistant with a current grant can read the new value.
+
+- **Organize** facts by topic, search them and review earlier versions.
+- **Share** a single value or an entire branch with one agent. Set an expiry and opt in separately for sensitive values.
+- **Review** access logs and revoke permissions from the dashboard or CLI.
+
+[Try the fictional demo](#take-a-tour) · [Run a private vault](#start-a-private-vault) · [First grant](#share-your-first-parameter) · [CLI](docs/cli.md) · [REST](docs/rest.md) · [MCP](docs/pcp.md) · [Security](SECURITY.md)
 
 ![Locus dashboard with fictional personal context](docs/dashboard.png)
 
-[CLI guide](docs/cli.md) · [REST reference](docs/rest.md) · [Connect agents and verify PCP](docs/pcp.md) · [Security and operations](SECURITY.md)
-
 ## Start a private vault
+
+The self-hosted server runs locally with a single owner. It stores your data in SQLCipher and needs no model account, hosted database or external service.
 
 Use Docker with Compose v2 and BuildKit. From this directory, run
 
@@ -107,6 +115,10 @@ node tests/dashboard.cjs
 ```
 
 Set `CHROMIUM` to use an installed browser executable. The [Python MCP test](docs/pcp.md#boundaries-and-verification) is independent and validates successful responses against upstream schemas.
+
+## Contribute
+
+Found a bug or have a use case to share? [Open an issue](https://github.com/akash-mitra/locus/issues/new) with your platform, version and steps using fictional data. For code changes, fork the repository, run the [checks](#verify) and [open a pull request](https://github.com/akash-mitra/locus/pulls). For a security report, use [private vulnerability reporting](https://github.com/akash-mitra/locus/security/advisories/new).
 
 ## License
 
