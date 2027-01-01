@@ -8,9 +8,15 @@ For example, save your current role as `career/role`. Give Codex access to that 
 - **Share** a single value or an entire branch with one agent. Set an expiry and opt in separately for sensitive values.
 - **Review** access logs and revoke permissions from the dashboard or CLI.
 
-[Try the fictional demo](#take-a-tour) · [Run a private vault](#start-a-private-vault) · [First grant](#share-your-first-parameter) · [CLI](docs/cli.md) · [REST](docs/rest.md) · [MCP](docs/pcp.md) · [Security](SECURITY.md)
+[Try the fictional demo](#take-a-tour) · [Run a private vault](#start-a-private-vault) · [Host multiple accounts](docs/hosted.md) · [Connect assistants](docs/clients.md) · [CLI](docs/cli.md) · [REST](docs/rest.md) · [MCP](docs/pcp.md) · [Security](SECURITY.md)
 
 ![Locus dashboard with fictional personal context](docs/dashboard.png)
+
+## Connect your assistants
+
+Open **Connect an agent** in the dashboard or visit `/guide` for the [step-by-step guide](docs/clients.md). Claude, Codex and VS Code can read granted values over MCP. The ChatGPT Web section explains manual sharing and the OAuth requirement for live access.
+
+For multiple users, run [hosted mode](docs/hosted.md) with PostgreSQL and Google sign-in. Each Google account gets its own encrypted vault. The hosted dashboard manages grants and the CLI can read permitted values with an agent token.
 
 ## Start a private vault
 
@@ -37,7 +43,15 @@ The default publishes only on the host's loopback interface. Compose stores the 
 
 ## Take a tour
 
-To explore the interface without setting up a vault, run `cargo run --locked --example demo` from a checkout with the build prerequisites below. Open [http://localhost:3000](http://localhost:3000). This separate example starts a temporary store containing fictional records. It grants all visitors owner capabilities on that sample store, resets on restart and is excluded from the Docker image. Keep it local and use only fictional data.
+To explore the interface without setting up a vault, clone the repository and run the demo with the [build prerequisites](#build-from-source).
+
+```sh
+git clone https://github.com/akash-mitra/locus.git
+cd locus
+TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)" cargo run --locked --example demo
+```
+
+Open [http://localhost:3000](http://localhost:3000). The demo uses a temporary store containing fictional records. It grants all visitors owner capabilities on that sample store, resets on restart and is excluded from the Docker image. Keep it local and use only fictional data.
 
 ## Share your first parameter
 
@@ -89,6 +103,7 @@ The default local configuration is `.locus/` under the working directory. For se
 
 ### Design
 
+- `src/hosted/` handles Google sign-in, session storage and account isolation. PostgreSQL locks one vault per request and commits its encrypted snapshot and credential index together.
 - `src/store/` owns SQLite schema versioning, immutable revisions, validity, authorization and the audit trail. One SQL visibility predicate serves list, point lookup and discovery. REST mutations and audit records share a transaction.
 - `src/api/` and `src/api.rs` implement Axum handlers, owner sessions, bearer checks and public metadata. A single blocking worker at a time operates on the store. This keeps revocation and reads ordered in a small personal deployment.
 - `src/mcp/` projects the filtered records into PCP summaries, pages and briefs. It has no write tools or separate access policy. The server uses stateless JSON responses over Streamable HTTP.

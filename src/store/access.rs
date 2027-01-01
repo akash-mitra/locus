@@ -4,6 +4,18 @@ use rusqlite::{OptionalExtension, types::Type};
 use sha2::{Digest, Sha256};
 
 impl Store {
+    /// Hosted routing uses hashes only. The vault remains authoritative for
+    /// authentication, even if a request started before an agent was revoked.
+    pub(crate) fn active_token_hashes(&self) -> Result<BTreeSet<Vec<u8>>> {
+        let hashes = rows(
+            &self.db,
+            "SELECT token_hash FROM agents WHERE revoked_at IS NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(hashes.into_iter().collect())
+    }
+
     pub fn authenticate(&mut self, token: &str) -> Result<Actor> {
         if !token
             .strip_prefix("lc_agent_")

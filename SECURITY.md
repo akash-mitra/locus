@@ -1,6 +1,12 @@
 # Security model and operations
 
-Locus is a single-owner service. The production server always uses TLS. The host, its administrator, the browser used for management and the owner token are trusted. An agent is a separate principal with read-only access. This MVP has automated security tests and has not had an independent security audit.
+The following trust model covers the single-owner `locusd serve` deployment. The host, its administrator, the browser used for management and the owner token are trusted. An agent is a separate principal with read-only access. Locus has automated security tests and has not had an independent security audit.
+
+## Hosted accounts
+
+For `locusd hosted`, follow the [hosted guide](docs/hosted.md). Terminate HTTPS at a trusted proxy and restrict the HTTP listener to that proxy. Google sign-in establishes an eight-hour session. PostgreSQL stores hashed session and agent credentials, a hashed Google subject, and one SQLCipher snapshot per account. Each vault key is derived from the deployment master key and a random tenant identifier. The operator controls the master key. Protect it separately from the database. Limit access to the database, backups and task environment. Use a dedicated database role and TLS for network connections.
+
+Hosted mode requires an HTTPS origin, a verified Google identity and an explicit agent grant for each shared value. Use rate limits at the edge. Keep OAuth callback parameters, cookies and bearer headers out of logs. Account owners manage grants in the dashboard. The CLI uses agent credentials for reads.
 
 ## Trust boundaries
 

@@ -6,7 +6,7 @@ Locus lets an assistant read selected facts through the Model Context Protocol (
 
 ## Share one test value
 
-1. Open your Locus dashboard. For a local vault, follow the [setup instructions](../README.md#start-a-private-vault) and use `https://localhost:8443`. The demo on port 3000 is for exploring the interface.
+1. Open your Locus dashboard. For a local vault, follow the [setup instructions](../README.md#start-a-private-vault) and use `https://localhost:8443`. For [hosted accounts](hosted.md), sign in with Google. The demo on port 3000 is for exploring the interface.
 2. Use **+** beside **Dimensions** to create `career`. Choose **Add parameter** and save a normal string with key `role` and value `Designer`. If you already have this key, use a different test key throughout this guide.
 3. For each connected client, choose **Agents → Add agent** and give it a name such as `Codex`. Copy the **agent token** into your password manager. Locus shows it once. Keep the owner token private.
 4. Choose **Grant access**, select the agent, choose dimension `career` and scope `role`, and set expiry to **In 1 hour**. Leave sensitive values unchecked.
@@ -112,6 +112,24 @@ These steps use GitHub Copilot in VS Code. For the Codex extension, follow the [
 3. Select **Copilot** in Chat. Open the Command Palette and choose **Chat: Open Customizations → MCP Servers**. Check **locus**, then try the [test prompt](#test-and-revoke-access).
 
 [VS Code MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+
+### Existing VS Code workspace configuration
+
+If your workspace already uses `.vscode/mcp.json`, add this entry under `servers`. Use the same terminal steps above. VS Code can forward this definition to Copilot. Keep the token in the environment and check the endpoint before starting the server.
+
+```json
+{
+  "servers": {
+    "locus": {
+      "type": "http",
+      "url": "https://localhost:8443/mcp",
+      "headers": { "Authorization": "Bearer ${env:LOCUS_AGENT_TOKEN}" }
+    }
+  }
+}
+```
+
+[VS Code editor forwarding](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#_editor-forwarding-to-copilot)
 
 ## Test and revoke access
 

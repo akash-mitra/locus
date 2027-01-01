@@ -1027,6 +1027,36 @@ pre {
   border-top: 1px solid var(--line);
   padding-top: 17px;
 }
+.google-login {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 24px 0 12px;
+}
+.guide {
+  max-width: 790px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.guide h1,
+.guide h2,
+.guide h3 {
+  margin: 28px 0 12px;
+}
+.guide p,
+.guide li {
+  margin: 10px 0;
+}
+.guide pre {
+  overflow-x: auto;
+  white-space: pre;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--wash);
+}
 @media (min-width: 871px) {
   .collapsed aside {
     display: none;

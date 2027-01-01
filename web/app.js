@@ -25,6 +25,7 @@ const state = {
   grants: [],
   logs: [],
   demo: false,
+  hosted: false,
   order: "recent",
   search: "",
   filter: "",
@@ -81,6 +82,7 @@ async function api(path, method = "GET", data) {
     sessionTimer = setTimeout(login, Number(r.headers.get("x-locus-session-ttl")) * 1000);
   }
   state.demo = r.headers.get("x-locus-demo") === "true";
+  state.hosted = r.headers.get("x-locus-hosted") === "true";
   if (r.status === 401 && path !== "session") {
     login();
     throw new Error("Unlock your vault to continue.");
@@ -98,6 +100,15 @@ async function api(path, method = "GET", data) {
 }
 function login() {
   clearPrivateData();
+  if (state.hosted) {
+    app.innerHTML = `<main class="login"><section class="login-card">${brand}
+      <h1>Your personal context vault</h1>
+      <p>Save facts once and choose what each assistant can read.</p>
+      <a class="btn primary google-login" href="/auth/google">Continue with Google ${icon("arrow-right")}</a>
+      <p class="hint">Your first sign-in creates a free account.</p>
+      <p><a href="/guide">Connect your assistants</a></p></section></main>`;
+    return;
+  }
   app.innerHTML = `<main class="login"><section class="login-card">${brand}
     <h1>Unlock your vault</h1>
     <p>Use the owner token from your Locus setup.</p>
@@ -842,7 +853,7 @@ function connection() {
 url = "${esc(location.origin)}/mcp"
 bearer_token_env_var = "LOCUS_AGENT_TOKEN"</pre>
     <p>Set <code>LOCUS_AGENT_TOKEN</code> for the client. Never use your owner token.</p>
-    <p class="hint">PCP v0.4-rc1 read-only subset · context_brief, memory_list and memory_read.</p>`,
+    <p><a href="/guide">Setup guides for Claude, Codex, ChatGPT Web and VS Code</a></p>`,
     button("addAgent", "Add agent", "plus", "btn primary"),
   );
 }
@@ -1054,15 +1065,15 @@ async function action(el) {
         el,
         item("security", "Vault security", "shield-check") +
           item("refresh", "Refresh data", "refresh-cw") +
-          (state.demo ? "" : item("logout", "Lock vault", "log-out")),
+          (state.demo ? "" : item("logout", state.hosted ? "Sign out" : "Lock vault", "log-out")),
       );
     case "security":
       return show(
         "Vault security",
         state.demo
           ? "<p>This disposable demo contains fictional data. Anyone with access to this instance can edit it. Do not enter personal information.</p>"
-          : "<p>SQLCipher encrypts this vault and its history. TLS protects the connection. Your self-hosted server holds the database key.</p><p>Agents have read-only access through explicit grants. Sensitive parameters require a separate opt-in.</p>",
-        state.demo ? button("close", "Got it") : button("logout", "Lock vault", "log-out", "btn primary"),
+          : "<p>SQLCipher encrypts this vault and its history. TLS protects the connection. The server holds the database key.</p><p>Agents have read-only access through explicit grants. Sensitive parameters require a separate opt-in.</p>",
+        state.demo ? button("close", "Got it") : button("logout", state.hosted ? "Sign out" : "Lock vault", "log-out", "btn primary"),
       );
     case "help":
       return show(

@@ -1,7 +1,7 @@
 //! The one network boundary for REST, browser sessions, and stateless MCP.
 mod rest;
 
-use crate::{mcp, model::*, store::Store};
+use crate::{hosted::storage::Storage, mcp, model::*, store::Store};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
@@ -27,7 +27,13 @@ const COOKIE: &str = "__Host-locus";
 #[derive(Clone)]
 struct App {
     origin: String,
-    inner: Arc<Mutex<Backend>>,
+    backend: Service,
+}
+
+#[derive(Clone)]
+enum Service {
+    Private(Arc<Mutex<Backend>>),
+    Hosted(Storage),
 }
 
 struct Backend {
@@ -65,19 +71,26 @@ fn session(headers: &HeaderMap) -> Option<[u8; 32]> {
         .map(|(_, token)| digest(token))
 }
 
+fn bearer(headers: &HeaderMap) -> Result<Option<&str>> {
+    let Some(value) = headers.get(header::AUTHORIZATION) else {
+        return Ok(None);
+    };
+    let (kind, token) = value
+        .to_str()
+        .ok()
+        .and_then(|v| v.split_once(' '))
+        .ok_or(Error::Unauthorized)?;
+    if !kind.eq_ignore_ascii_case("bearer")
+        || headers.get_all(header::AUTHORIZATION).iter().count() != 1
+    {
+        return Err(Error::Unauthorized);
+    }
+    Ok(Some(token))
+}
+
 impl Backend {
     fn authenticate(&mut self, headers: &HeaderMap, mcp: bool, method: &Method) -> Result<Actor> {
-        if headers.contains_key(header::AUTHORIZATION) {
-            let (kind, token) = headers[header::AUTHORIZATION]
-                .to_str()
-                .ok()
-                .and_then(|v| v.split_once(' '))
-                .ok_or(Error::Unauthorized)?;
-            if !kind.eq_ignore_ascii_case("bearer")
-                || headers.get_all(header::AUTHORIZATION).iter().count() != 1
-            {
-                return Err(Error::Unauthorized);
-            }
+        if let Some(token) = bearer(headers)? {
             if !mcp && bool::from(self.owner.ct_eq(&digest(token))) {
                 return Ok(Actor::Owner);
             }
@@ -143,7 +156,7 @@ fn browser_request(headers: &HeaderMap) -> bool {
             .is_some_and(|v| v == "dashboard")
 }
 
-fn set_session(token: &str, seconds: u64) -> Response {
+pub(crate) fn set_session(token: &str, seconds: u64) -> Response {
     let cookie =
         format!("{COOKIE}={token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={seconds}");
     (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
@@ -179,11 +192,55 @@ async fn dispatch(
     // SQLite is synchronous. Serialize token checks, permission decisions,
     // the actual read/write and its audit on the same blocking worker.
     tokio::task::spawn_blocking(move || {
-        let mut db = app.inner.lock().map_err(|_| Error::Internal)?;
-        if is_login && method == Method::POST {
-            return db.login(&headers, &bytes);
-        }
-        let actor = match db.authenticate(&headers, is_mcp, &method) {
+        let logout = is_login && method == Method::DELETE;
+        let execute = |store: &mut Store, actor: Actor, ttl: Option<u64>| {
+            if is_mcp {
+                return mcp::handle(store, &actor, &headers, &bytes);
+            }
+            if logout && actor == Actor::Owner {
+                store.audit(&actor, "management", "logout", "ok", &[], 0)?;
+                return Ok(set_session("", 0));
+            }
+            let mut response = store.audited(|store| rest::execute(store, &actor, &method, &uri, &bytes))?;
+            if let Some(ttl) = ttl {
+                response.headers_mut().insert("x-locus-session-ttl", ttl.into());
+            }
+            Ok(response)
+        };
+        let result = match app.backend {
+            Service::Private(inner) => {
+                let mut db = inner.lock().map_err(|_| Error::Internal)?;
+                if is_login && method == Method::POST {
+                    return db.login(&headers, &bytes);
+                }
+                db.authenticate(&headers, is_mcp, &method).and_then(|actor| {
+                    let id = session(&headers);
+                    let ttl = if headers.contains_key(header::AUTHORIZATION) {
+                        None
+                    } else {
+                        id.and_then(|id| db.sessions.get(&id))
+                            .map(|until| until.saturating_duration_since(Instant::now()).as_secs())
+                    };
+                    let response = execute(&mut db.store, actor.clone(), ttl)?;
+                    if logout && actor == Actor::Owner && let Some(id) = id {
+                        db.sessions.remove(&id);
+                    }
+                    Ok(response)
+                })
+            }
+            Service::Hosted(storage) => {
+                if is_login && method == Method::POST {
+                    return Err(Error::NotFound);
+                }
+                let token = bearer(&headers)?;
+                if token.is_none() && method != Method::GET && !browser_request(&headers) {
+                    return Err(Error::Forbidden);
+                }
+                let id = if is_mcp { None } else { session(&headers) };
+                storage.request(id, token, logout, execute)
+            }
+        };
+        match result {
             Err(Error::Unauthorized) => {
                 let challenge = if is_mcp {
                     let invalid = if headers.contains_key(header::AUTHORIZATION) {
@@ -198,34 +255,14 @@ async fn dispatch(
                 } else {
                     r#"Bearer realm="locus""#.to_string()
                 };
-                return Ok((
+                Ok((
                     StatusCode::UNAUTHORIZED,
                     [(header::WWW_AUTHENTICATE, challenge)],
                     Json(json!({"error":"Authentication required"})),
-                ).into_response());
+                ).into_response())
             }
-            other => other?,
-        };
-        if is_mcp {
-            return mcp::handle(&mut db.store, &actor, &headers, &bytes);
+            other => other,
         }
-        if is_login && method == Method::DELETE && actor == Actor::Owner {
-            if let Some(id) = session(&headers) {
-                db.sessions.remove(&id);
-            }
-            db.store.audit(&actor, "management", "logout", "ok", &[], 0)?;
-            return Ok(set_session("", 0));
-        }
-        let mut response = db.store.audited(|store| rest::execute(store, &actor, &method, &uri, &bytes))?;
-        // A reload must not reset the countdown for an existing browser session.
-        if !headers.contains_key(header::AUTHORIZATION)
-            && let Some(id) = session(&headers)
-            && let Some(until) = db.sessions.get(&id)
-        {
-            let ttl = until.saturating_duration_since(Instant::now()).as_secs();
-            response.headers_mut().insert("x-locus-session-ttl", ttl.into());
-        }
-        Ok(response)
     })
     .await
     .map_err(|_| Error::Internal)?
@@ -259,6 +296,9 @@ async fn perimeter(State(app): State<App>, req: Request, next: Next) -> Response
         next.run(req).await
     };
     let headers = response.headers_mut();
+    if matches!(app.backend, Service::Hosted(_)) {
+        headers.insert("x-locus-hosted", "true".parse().unwrap());
+    }
     headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
@@ -294,13 +334,32 @@ async fn metadata(State(app): State<App>) -> Json<serde_json::Value> {
 pub fn router(store: Store, owner: [u8; 32], origin: String) -> Router {
     let app = App {
         origin,
-        inner: Arc::new(Mutex::new(Backend {
+        backend: Service::Private(Arc::new(Mutex::new(Backend {
             store,
             owner,
             sessions: HashMap::new(),
-        })),
+        }))),
     };
+    routes(app, Router::new())
+}
+
+pub(crate) fn hosted_router(storage: Storage, origin: String, auth: Router) -> Router {
+    let app = App {
+        origin,
+        backend: Service::Hosted(storage),
+    };
+    routes(app, auth)
+        // The load balancer probes the task IP, with no public Host header.
+        .route("/healthz", get(|| async { StatusCode::OK }))
+}
+
+fn routes(app: App, extra: Router) -> Router {
+    let guide = guide();
     let mut router = Router::new()
+        .route(
+            "/guide",
+            get(move || async move { axum::response::Html(guide) }),
+        )
         .route("/.well-known/pcp.json", get(discovery))
         .route("/.well-known/oauth-protected-resource/mcp", get(metadata))
         .route("/api/v1/{*path}", any(dispatch))
@@ -344,11 +403,42 @@ pub fn router(store: Store, owner: [u8; 32], origin: String) -> Router {
         );
     }
     router
+        .with_state(app.clone())
+        .merge(extra)
         .layer(DefaultBodyLimit::max(128 * 1024))
         .layer(tower_http::timeout::TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             Duration::from_secs(20),
         ))
-        .layer(middleware::from_fn_with_state(app.clone(), perimeter))
-        .with_state(app)
+        .layer(middleware::from_fn_with_state(app, perimeter))
+}
+
+fn guide() -> String {
+    use pulldown_cmark::{Event, Parser, Tag, html};
+    let markdown = include_str!("../docs/clients.md");
+    let mut events = Parser::new(markdown).collect::<Vec<_>>();
+    for i in 0..events.len() {
+        if let Some(Event::Text(title)) = events.get(i + 1) {
+            let anchor = title.to_ascii_lowercase().replace(' ', "-");
+            if let Event::Start(Tag::Heading { id, .. }) = &mut events[i] {
+                *id = Some(anchor.into());
+            }
+        }
+        if let Event::Start(Tag::Link { dest_url, .. }) = &mut events[i]
+            && !dest_url.starts_with('#')
+            && !dest_url.starts_with("https://")
+        {
+            *dest_url =
+                format!("https://github.com/akash-mitra/locus/blob/main/docs/{dest_url}").into();
+        }
+    }
+    let mut page = String::from(
+        r#"<!doctype html><html lang="en"><head>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Connect assistants · Locus</title><link rel="stylesheet" href="/app.css">
+        </head><body><main class="guide"><a href="/">← Back to Locus</a>"#,
+    );
+    html::push_html(&mut page, events.into_iter());
+    page.push_str("</main></body></html>");
+    page
 }

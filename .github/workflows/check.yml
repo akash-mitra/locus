@@ -16,6 +16,13 @@ jobs:
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --all-targets --locked -- -D warnings
       - run: cargo +stable test --locked --all-targets
+      - name: Test hosted isolation with a disposable database
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER"
+          sudo -u postgres createdb -O "$USER" locus_test
+          LOCUS_TEST_DATABASE_URL="host=/var/run/postgresql user=$USER dbname=locus_test" \
+            cargo +stable test --locked --lib hosted::storage -- --ignored
   compose:
     runs-on: ubuntu-latest
     steps:

@@ -34,6 +34,13 @@ enum Command {
     RotateOwner,
     /// Generate a fresh localhost TLS certificate and CA. Restart and trust the new CA
     RenewLocalTls,
+    /// Serve hosted accounts behind a trusted HTTPS reverse proxy
+    Hosted {
+        #[arg(long, env = "LOCUS_BIND", default_value = "127.0.0.1:8080")]
+        bind: SocketAddr,
+        #[arg(long, env = "LOCUS_URL")]
+        origin: String,
+    },
     /// Serve the dashboard, REST API and MCP over HTTPS
     Serve {
         #[arg(long, env = "LOCUS_BIND", default_value = "127.0.0.1:8443")]
@@ -153,6 +160,13 @@ fn initialize(config: &Path) -> Result<()> {
 async fn main() -> Result<()> {
     let Args { config, command } = Args::parse();
     match command {
+        Command::Hosted { bind, origin } => {
+            let app = locus::hosted::router(&origin).await?;
+            let listener = tokio::net::TcpListener::bind(bind).await?;
+            eprintln!("Locus hosted service listening on {bind}");
+            axum::serve(listener, app).await?;
+            Ok(())
+        }
         Command::Init => initialize(&config),
         Command::RotateOwner => {
             read_hex(&config.join("owner.sha256"))?;
